@@ -2,64 +2,98 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CHIP-8 WASM Emulator</title>
-  <style>
-    body {
-      background-color: #141414;
-      color: #f0f0f0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      margin: 0;
-      font-family: monospace;
-      gap: 12px;
-    }
-    canvas {
-      border: 2px solid #444;
-      background-color: #000;
-      image-rendering: pixelated;
-    }
-    .controls {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-    }
-    select, button {
-      background: #222;
-      color: #fff;
-      border: 1px solid #555;
-      padding: 6px 10px;
-      font-family: monospace;
-      cursor: pointer;
-    }
-    .hint {
-      color: #999;
-      font-size: 12px;
-      max-width: 640px;
-      text-align: center;
-    }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <h1>CHIP-8 Emulator (Rust + WASM)</h1>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="title-group">
+        <h1>CHIP-8</h1>
+        <span class="badge">Rust + WebAssembly</span>
+      </div>
+      <div class="status-pills">
+        <span id="run-state-badge" class="pill pill-running">Running</span>
+        <span id="audio-state-badge" class="pill">Audio: Ready</span>
+      </div>
+    </header>
 
-  <div class="controls">
-    <label for="rom-select">ROM:</label>
-    <select id="rom-select">
-      <option value="./roms/2-ibm-logo.ch8">2-ibm-logo.ch8</option>
-      <option value="./roms/3-corax+.ch8">3-corax+.ch8</option>
-      <option value="./roms/4-flags.ch8">4-flags.ch8</option>
-      <option value="./roms/6-keypad.ch8">6-keypad.ch8</option>
-    </select>
-    <button id="reload-btn" type="button">Load / Reset</button>
-  </div>
+    <main class="workspace">
+      <section class="display-column">
+        <div class="rom-bar">
+          <div class="control-group">
+            <label for="rom-select">Bundled ROM</label>
+            <select id="rom-select">
+              <option value="./roms/2-ibm-logo.ch8" selected>2-ibm-logo.ch8</option>
+              <option value="./roms/3-corax+.ch8">3-corax+.ch8</option>
+              <option value="./roms/4-flags.ch8">4-flags.ch8</option>
+              <option value="./roms/5-quirks.ch8">5-quirks.ch8</option>
+              <option value="./roms/6-keypad.ch8">6-keypad.ch8</option>
+              <option value="__custom__" disabled hidden>Local ROM</option>
+            </select>
+          </div>
 
-  <canvas id="screen" width="640" height="320"></canvas>
+          <div class="control-group">
+            <label for="rom-file">Upload ROM</label>
+            <input id="rom-file" type="file" accept=".ch8,.rom,.bin" />
+          </div>
+        </div>
 
-  <div class="hint">
-    CHIP-8 Keypad mapping: 1 2 3 4 -> 1 2 3 C | Q W E R -> 4 5 6 D | A S D F -> 7 8 9 E | Z X C V -> A 0 B F
+        <div id="rom-status" class="rom-status" role="status" aria-live="polite">
+          <span id="rom-name" class="rom-name">Loading ROM...</span>
+          <span id="rom-size" class="rom-size"></span>
+        </div>
+
+        <div id="drop-zone" class="viewport" aria-label="CHIP-8 display and ROM drop zone">
+          <canvas id="screen" width="640" height="320"></canvas>
+          <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+            <div class="drop-overlay-card">Drop .ch8 / .rom / .bin file to load</div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="playback-buttons">
+            <button id="pause-btn" type="button" title="Shortcut: Space or P">Pause</button>
+            <button id="reset-btn" type="button">Reset</button>
+            <button id="mute-btn" type="button" aria-pressed="false">Mute</button>
+          </div>
+
+          <div class="tuning-controls">
+            <div class="control-group speed-group">
+              <label for="speed-slider">
+                Speed: <strong id="speed-value">10</strong> cyc/frame (<span id="hz-value">600</span> Hz)
+              </label>
+              <input id="speed-slider" type="range" min="5" max="25" step="1" value="10" />
+            </div>
+
+            <div class="control-group">
+              <label for="palette-select">Palette</label>
+              <select id="palette-select">
+                <option value="crt-green" selected>Classic CRT Green</option>
+                <option value="amber">Amber Terminal</option>
+                <option value="gameboy">Game Boy Olive</option>
+                <option value="mono">Monochrome White</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="keypad-column" aria-label="CHIP-8 Hex Keypad">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Hex Keypad</h2>
+            <span class="panel-sub">Click, touch, or QWERTY</span>
+          </div>
+          <div id="keypad-grid" class="keypad-grid" role="group" aria-label="4x4 CHIP-8 keypad"></div>
+          <div class="shortcuts-note">
+            <span><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
+            <span><kbd>1</kbd>-<kbd>4</kbd> <kbd>Q</kbd>-<kbd>R</kbd> <kbd>A</kbd>-<kbd>F</kbd> <kbd>Z</kbd>-<kbd>V</kbd></span>
+          </div>
+        </div>
+      </aside>
+    </main>
   </div>
 
   <script type="module" src="./main.js"></script>
