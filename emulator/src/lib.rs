@@ -43,4 +43,16 @@ impl Chip8Emulator {
     pub fn display_len(&self) -> usize {
         self.cpu.display_len()
     }
+
+    pub fn get_v(&self, index: usize) -> u8 {
+        self.cpu.get_v(index)
+    }
+
+    pub fn ram_ptr(&self) -> *const u8 {
+        self.cpu.ram_ptr()
+    }
+
+    pub fn ram_len(&self) -> usize {
+        self.cpu.ram_len()
+    }
 }

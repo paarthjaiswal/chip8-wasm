@@ -86,6 +86,18 @@ impl Chip8 {
         self.display.len()
     }
 
+    pub fn get_v(&self, index: usize) -> u8 {
+        self.v.get(index).copied().unwrap_or(0)
+    }
+
+    pub fn ram_ptr(&self) -> *const u8 {
+        self.ram.as_ptr()
+    }
+
+    pub fn ram_len(&self) -> usize {
+        self.ram.len()
+    }
+
     fn next_random(&mut self) -> u8 {
         // Simple Linear Congruential Generator (LCG)
         self.rng_state = self.rng_state.wrapping_mul(1664525).wrapping_add(1013904223);

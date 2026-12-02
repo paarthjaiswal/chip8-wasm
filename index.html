@@ -2,44 +2,98 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CHIP-8 WASM Emulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CHIP-8 Arcade (Rust + WASM)</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <header class="app-header">
-      <div class="title-group">
-        <h1>CHIP-8</h1>
-        <span class="badge">Rust + WebAssembly</span>
-      </div>
-      <div class="status-pills">
-        <span id="run-state-badge" class="pill pill-running">Running</span>
-        <span id="audio-state-badge" class="pill">Audio: Ready</span>
-      </div>
-    </header>
-
-    <main class="workspace">
-      <section class="display-column">
-        <div class="rom-bar">
-          <div class="control-group">
-            <label for="rom-select">Bundled ROM</label>
-            <select id="rom-select">
-              <option value="./roms/2-ibm-logo.ch8" selected>2-ibm-logo.ch8</option>
+    <!-- Top Arcade HUD Bar -->
+    <header class="hud-bar">
+      <div class="hud-top-row">
+        <div class="rom-picker-wrap">
+          <select id="rom-select" aria-label="Select ROM">
+            <optgroup label="Games">
+              <option value="./roms/Space Invaders [David Winter].ch8" selected>Space Invaders</option>
+              <option value="./roms/Pong (alt).ch8">Pong</option>
+              <option value="./roms/Brix [Andreas Gustafsson, 1990].ch8">Brix</option>
+              <option value="./roms/Breakout [Carmelo Cortez, 1979].ch8">Breakout</option>
+            </optgroup>
+            <optgroup label="Test ROMs">
+              <option value="./roms/2-ibm-logo.ch8">2-ibm-logo.ch8</option>
               <option value="./roms/3-corax+.ch8">3-corax+.ch8</option>
               <option value="./roms/4-flags.ch8">4-flags.ch8</option>
               <option value="./roms/5-quirks.ch8">5-quirks.ch8</option>
               <option value="./roms/6-keypad.ch8">6-keypad.ch8</option>
-              <option value="__custom__" disabled hidden>Local ROM</option>
-            </select>
-          </div>
+            </optgroup>
+            <optgroup id="custom-roms-group" label="My ROMs" class="hidden"></optgroup>
+          </select>
+          <button id="add-rom-btn" type="button" class="mini-btn" title="Add your own .ch8 / .rom / .bin file">+ Add ROM</button>
+        </div>
 
-          <div class="control-group">
-            <label for="rom-file">Upload ROM</label>
-            <input id="rom-file" type="file" accept=".ch8,.rom,.bin" />
+        <div id="mode-switch" class="mode-switch hidden" role="group" aria-label="Multiplayer Mode">
+          <button type="button" class="mode-btn active" data-mode="1p">1P</button>
+          <button type="button" class="mode-btn" data-mode="2p">2P</button>
+          <button type="button" class="mode-btn" data-mode="ai">vs AI</button>
+        </div>
+        <span id="game-type-badge" class="pill game-type-pill">1P Game</span>
+
+        <div class="hud-actions">
+          <button id="pause-btn" type="button" class="icon-btn" title="Pause / Resume (Space or P)">Pause</button>
+          <button id="reset-btn" type="button" class="icon-btn" title="Reset current ROM">Reset</button>
+          <button id="settings-btn" type="button" class="icon-btn" title="Toggle Settings (Esc)" aria-expanded="false" aria-controls="settings-drawer">Settings</button>
+        </div>
+      </div>
+
+      <div class="hud-score-row">
+        <div class="score-chip">
+          <span class="score-label">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+        <div class="score-chip">
+          <span class="score-label">BEST</span>
+          <strong id="hud-best">0</strong>
+        </div>
+        <div class="score-chip score-chip-high">
+          <span class="score-label">HIGH SCORE</span>
+          <strong id="hud-high">0</strong>
+        </div>
+
+        <!-- Single-player AI Play / You Play toggle -->
+        <div id="sp-ai-controls" class="context-controls">
+          <div class="driver-switch" role="group" aria-label="Single Player Control Mode">
+            <button id="sp-ai-on-btn" type="button" class="driver-btn active" title="Let AI play (press any control to take over)">AI Play</button>
+            <button id="sp-ai-off-btn" type="button" class="driver-btn" title="Take manual control">You Play</button>
           </div>
         </div>
 
+        <!-- Contextual Multiplayer AI / 2P bar -->
+        <div id="ai-controls" class="context-controls hidden">
+          <span class="ai-badge">P2 AI Active</span>
+          <select id="ai-difficulty" aria-label="AI Difficulty">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </div>
+
+        <div id="p2-controls-bar" class="context-controls hidden">
+          <button id="flip-p2-btn" type="button" class="mini-btn" aria-pressed="false">Flip P2 180°</button>
+        </div>
+
+        <div id="pad-toggle-bar" class="context-controls">
+          <button id="pad-layout-btn" type="button" class="mini-btn">Hex Keypad</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Handheld / Arcade Main Stage -->
+    <main id="arcade-stage" class="arcade-stage mode-1p">
+      <!-- Left Dock (Landscape / Desktop 2P P1) -->
+      <section id="left-dock" class="controller-dock left-dock" aria-label="Player 1 / Primary Controls"></section>
+
+      <!-- Center Screen -->
+      <section class="screen-stage">
         <div id="rom-status" class="rom-status" role="status" aria-live="polite">
           <span id="rom-name" class="rom-name">Loading ROM...</span>
           <span id="rom-size" class="rom-size"></span>
@@ -48,52 +102,92 @@
         <div id="drop-zone" class="viewport" aria-label="CHIP-8 display and ROM drop zone">
           <canvas id="screen" width="640" height="320"></canvas>
           <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
-            <div class="drop-overlay-card">Drop .ch8 / .rom / .bin file to load</div>
-          </div>
-        </div>
-
-        <div class="toolbar">
-          <div class="playback-buttons">
-            <button id="pause-btn" type="button" title="Shortcut: Space or P">Pause</button>
-            <button id="reset-btn" type="button">Reset</button>
-            <button id="mute-btn" type="button" aria-pressed="false">Mute</button>
-          </div>
-
-          <div class="tuning-controls">
-            <div class="control-group speed-group">
-              <label for="speed-slider">
-                Speed: <strong id="speed-value">10</strong> cyc/frame (<span id="hz-value">600</span> Hz)
-              </label>
-              <input id="speed-slider" type="range" min="5" max="25" step="1" value="10" />
-            </div>
-
-            <div class="control-group">
-              <label for="palette-select">Palette</label>
-              <select id="palette-select">
-                <option value="crt-green" selected>Classic CRT Green</option>
-                <option value="amber">Amber Terminal</option>
-                <option value="gameboy">Game Boy Olive</option>
-                <option value="mono">Monochrome White</option>
-              </select>
-            </div>
+            <div class="drop-overlay-card">Drop .ch8 / .rom / .bin file</div>
           </div>
         </div>
       </section>
 
-      <aside class="keypad-column" aria-label="CHIP-8 Hex Keypad">
-        <div class="panel">
-          <div class="panel-header">
-            <h2>Hex Keypad</h2>
-            <span class="panel-sub">Click, touch, or QWERTY</span>
+      <!-- Right Dock (1P Pad or 2P/AI P2) -->
+      <section id="right-dock" class="controller-dock right-dock" aria-label="Action / Player 2 Controls"></section>
+
+      <!-- Portrait Touch Deck -->
+      <section id="portrait-deck" class="portrait-deck" aria-label="Touch Controller"></section>
+    </main>
+
+    <!-- Slide-Over Settings & Leaderboard Drawer -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside id="settings-drawer" class="settings-drawer hidden" aria-label="Settings and High Scores">
+      <div class="drawer-header">
+        <h2>Settings &amp; Leaderboard</h2>
+        <button id="close-drawer-btn" type="button" class="mini-btn" title="Close (Esc)">Close (Esc)</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="drawer-section">
+          <h3>Playback &amp; Audio</h3>
+          <div class="drawer-btn-row">
+            <button id="mute-btn" type="button" aria-pressed="false">Mute Audio</button>
           </div>
-          <div id="keypad-grid" class="keypad-grid" role="group" aria-label="4x4 CHIP-8 keypad"></div>
-          <div class="shortcuts-note">
-            <span><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
-            <span><kbd>1</kbd>-<kbd>4</kbd> <kbd>Q</kbd>-<kbd>R</kbd> <kbd>A</kbd>-<kbd>F</kbd> <kbd>Z</kbd>-<kbd>V</kbd></span>
+
+          <div class="control-group">
+            <label for="speed-slider">
+              CPU Speed: <strong id="speed-value">10</strong> cyc/frame (<span id="hz-value">600</span> Hz)
+            </label>
+            <input id="speed-slider" type="range" min="5" max="25" step="1" value="10" />
+          </div>
+
+          <div class="control-group">
+            <label for="palette-select">Color Palette</label>
+            <select id="palette-select">
+              <option value="crt-green" selected>Classic CRT Green</option>
+              <option value="amber">Amber Terminal</option>
+              <option value="gameboy">Game Boy Olive</option>
+              <option value="mono">Monochrome White</option>
+            </select>
           </div>
         </div>
-      </aside>
-    </main>
+
+        <div class="drawer-section">
+          <h3>My ROMs &amp; Upload</h3>
+          <div class="control-group">
+            <label for="rom-file">Add .ch8, .rom, or .bin files (saved in browser, max 3,584 B)</label>
+            <input id="rom-file" type="file" accept=".ch8,.rom,.bin" multiple />
+          </div>
+          <div class="drawer-btn-row">
+            <button id="clear-custom-roms-btn" type="button">Clear My ROMs</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-title-row">
+            <h3>High Scores</h3>
+            <span id="db-source-badge" class="pill">Local</span>
+          </div>
+
+          <div class="control-group">
+            <label for="player-name-input">Player Name</label>
+            <input id="player-name-input" type="text" maxlength="24" placeholder="Anonymous" />
+          </div>
+
+          <div class="drawer-btn-row">
+            <button id="save-score-btn" type="button" class="primary-btn">Save High Score</button>
+            <button id="refresh-scores-btn" type="button">Refresh</button>
+          </div>
+          <div id="score-submit-msg" class="submit-msg" aria-live="polite"></div>
+
+          <ol id="leaderboard-list" class="leaderboard-list"></ol>
+        </div>
+
+        <div class="drawer-section desktop-hints">
+          <h3>Keyboard Shortcuts</h3>
+          <p class="hint-text">
+            <kbd>Esc</kbd> Settings &bull; <kbd>Space</kbd> / <kbd>P</kbd> Pause<br />
+            1P Hex: <kbd>1-4</kbd> <kbd>Q-R</kbd> <kbd>A-F</kbd> <kbd>Z-V</kbd> (or Arrows)<br />
+            2P Pong: P1 <kbd>1</kbd>/<kbd>Q</kbd> or <kbd>W</kbd>/<kbd>S</kbd>, P2 <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> or <kbd>4</kbd>/<kbd>R</kbd>
+          </p>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <script type="module" src="./main.js"></script>

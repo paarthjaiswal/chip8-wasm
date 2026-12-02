@@ -1,99 +1,150 @@
-# AGENT.md — CHIP-8 Rust + WebAssembly Emulator
+# AGENT.md — CHIP-8 Rust + WebAssembly Emulator (Phase 2: Mobile, Multiplayer, AI & Supabase)
 
-## 1. Project Overview & Goal
-This project is a **CHIP-8 emulator** written in **pure Rust**, compiled to **WebAssembly (WASM)** via `wasm-pack`, and run in a **vanilla HTML/CSS/JavaScript** web interface (no frontend frameworks or bundlers).
+## 1. Project Overview & Phase 2 Goals
 
-**Objective:** Take the emulator from its current working core to a **complete, polished, playable browser application** where a user can:
-1. Pick from bundled ROMs in `./roms/` **or** upload/drag-and-drop any local `.ch8` ROM file.
-2. Play full CHIP-8 games smoothly in the browser with accurate 60 Hz timing, Web Audio sound, responsive keyboard + on-screen keypad controls, and crisp pixel rendering.
+The core CHIP-8 emulator (`emulator/src/cpu.rs`, `font.rs`, `lib.rs`) and desktop web frontend (`index.html`, `styles.css`, `main.js`) are already built and working.
 
----
-
-## 2. Current Repository State
-```text
-chip8-wasm/
-├── emulator/
-│   ├── src/
-│   │   ├── cpu.rs        # Pure Rust Chip8 struct & full Fetch-Decode-Execute engine
-│   │   ├── font.rs       # 80-byte built-in hex fontset (0x0 - 0xF)
-│   │   └── lib.rs        # wasm-bindgen wrapper (Chip8Emulator)
-│   └── Cargo.toml
-├── roms/
-│   └── 2-ibm-logo.ch8    # Bundled test/game ROMs
-├── index.html            # Basic shell
-└── main.js               # Basic WASM bootstrap & canvas loop
-```
-
-### What Is Already Implemented
-- **Pure Rust Core (`emulator/src/cpu.rs` & `font.rs`):**
-  - 4 KB RAM (`0x000..0xFFF`), 64×32 pixel buffer (`display`), 16 registers (`V0`–`VF`), 16-level call stack (`stack`, `sp`), `pc` starting at `0x200`, Index register `I`, 60 Hz `delay_timer` & `sound_timer`, 16-key `keypad`, and an LCG PRNG.
-  - All standard CHIP-8 opcodes (`00E0`, `00EE`, `1NNN`–`DXYN`, `EX9E`/`EXA1`, `FX07`–`FX65`) implemented in `tick()`.
-  - `load_rom(&mut self, data: &[u8])` resets all hardware state cleanly while preserving `FONTSET` in `0x000..0x050`.
-  - Zero-copy display access via `display_ptr() -> *const u8` and `display_len() -> usize`.
-- **WASM Bridge (`emulator/src/lib.rs`):**
-  - Exposes `Chip8Emulator` with `new()`, `load_rom(Uint8Array)`, `tick()`, `tick_timers()`, `set_key(key, pressed)`, `is_beeping()`, `display_ptr()`, and `display_len()`.
+**Phase 2 Objective:** Upgrade the web application into a **mobile-first, multi-mode arcade experience** with:
+1. **Phone-Friendly UI/UX:** Responsive handheld layout for mobile screens (portrait & landscape) with zero accidental zooming/scrolling and true multi-touch controls.
+2. **Play Modes:**
+   - **Single Player:** Ergonomic game-aware touch controls (D-Pad + Action buttons or full 4×4 hex keypad).
+   - **2-Player Local Multiplayer (Same Screen):** Split P1 and P2 touch zones so two people can play Pong (or other 2P games) comfortably on one phone/tablet or PC.
+   - **Player vs. AI (Computer Opponent):** Built-in AI opponent that plays as Player 2 in real time by analyzing the live 64×32 display buffer.
+3. **Live Score Tracker:** On-screen HUD showing the current score and session best—even for ROMs like **Space Invaders** that do not display a live score during gameplay.
+4. **Supabase High-Score Leaderboard:** Persist and fetch the highest score for each game in a Supabase PostgreSQL database.
 
 ---
 
-## 3. Architectural Rules (Strictly Enforce)
-1. **Keep the Core Pure:** Do **not** add `wasm-bindgen`, `web-sys`, or browser dependencies to `cpu.rs` or `font.rs`. All JS interop belongs strictly in `lib.rs`.
-2. **Vanilla Web Frontend:** Use plain HTML5, CSS3, and ES Modules (`main.js`). Do **not** introduce React, Vite, Webpack, or Tailwind build pipelines.
-3. **Zero-Copy Display Rendering:** Read pixels directly from WASM linear memory using `new Uint8Array(wasm.memory.buffer, emu.display_ptr(), emu.display_len())`. Do not copy arrays across the WASM boundary per frame.
-4. **Build Command:** Whenever any `.rs` file is modified, rebuild with:
+## 2. Architectural Rules (Strictly Enforce)
+
+1. **Keep the Rust Core Pure:** `cpu.rs` and `font.rs` must remain 100% pure Rust with zero `wasm-bindgen` or browser dependencies.
+2. **Minimal WASM Additions Only:** If RAM or register reads are needed for score tracking, expose only lightweight read-only getters in `cpu.rs` and `lib.rs` (e.g., `get_v(idx: usize) -> u8`, `ram_ptr() -> *const u8`, `ram_len() -> usize`).
+3. **Vanilla Web Frontend:** Keep plain HTML5, CSS3, and ES Modules (`main.js` + optional helper modules like `game-profiles.js`, `ai-opponent.js`, `supabase-client.js`). Do **not** introduce React, Vite, or Webpack.
+4. **Rebuild Command:** After any `.rs` edit, run:
    ```bash
    cd emulator && wasm-pack build --target web
    ```
 
 ---
 
-## 4. Required Features to Implement
+## 3. Feature A: Mobile-Friendly UI/UX
 
-### A. ROM Selection & Local File Upload
-- **Bundled ROM Picker:** A `<select>` dropdown listing ROMs available in `./roms/` (with graceful error handling if a ROM file is not present).
-- **Local ROM Upload:**
-  - A file input (`<input type="file" accept=".ch8,.rom,.bin">`) allowing users to load any CHIP-8 ROM from their computer via `file.arrayBuffer()` → `new Uint8Array(buf)` → `emu.load_rom(bytes)`.
-  - **Drag-and-Drop support** directly onto the emulator viewport/canvas with a visual drop highlight.
-- **ROM Status Display:** Show the currently loaded ROM name, byte size, and clear error messages if a ROM exceeds CHIP-8's 3,584-byte limit (`4096 - 512`).
+### Layout & Viewport
+- Add `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">` to `index.html`.
+- Use CSS `touch-action: none; user-select: none; -webkit-user-select: none;` on the canvas and all touch control buttons so rapid tapping never triggers browser zoom, text selection, or pull-to-refresh.
+- **Phone Portrait Layout (`max-width: 768px`):**
+  - Top bar: Compact ROM selector, Play Mode toggle (`1P` / `2P` / `vs AI`), Score HUD, and a **Settings Drawer** button (hides Speed slider, Palette picker, Mute, Reset, and Upload inside a slide-over drawer so the screen and controls fit in `100dvh` without scrolling).
+  - Center: Full-width `2:1` crisp pixelated `<canvas>`.
+  - Bottom: Large, thumb-friendly touch controller.
+- **Phone Landscape Layout:** Canvas centered with touch controls docked on the left and right sides (handheld console style).
 
-### B. Accurate Timing & Emulation Loop (`main.js`)
-- **Monitor-Independent 60 Hz Loop:** Use `performance.now()` delta accumulation (`FRAME_INTERVAL = 1000 / 60`) inside `requestAnimationFrame` so `emu.tick_timers()` runs at **exactly 60 Hz** even on 120 Hz / 144 Hz monitors.
-- **Configurable CPU Speed:** Default to `10` CPU cycles per 60 Hz frame (`600 Hz`), with a UI slider allowing the user to adjust speed between `5` and `25` cycles/frame (`300 Hz` – `1500 Hz`) for faster/slower games.
-- **Playback Controls:**
-  - **Pause / Resume** button (and keyboard shortcut like `Space` or `P`).
-  - **Reset** button that reloads the currently active ROM byte buffer from memory (works for both bundled and uploaded ROMs).
-
-### C. Web Audio API Sound (`is_beeping()`)
-- Implement a clean Web Audio API buzzer (`AudioContext` + `OscillatorNode` set to `'square'` wave at ~440 Hz + `GainNode` at low volume, e.g. `0.08`).
-- Lazily initialize/resume `AudioContext` on the first user interaction (click, keydown, or ROM load) to comply with browser autoplay policies.
-- Start/stop (or ramp gain) smoothly based on `emu.is_beeping()` each 60 Hz frame.
-- Provide a **Mute / Unmute** toggle button.
-
-### D. Keyboard & On-Screen Keypad Controls
-- Map the standard 16-key COSMAC VIP hex keypad to the left side of a QWERTY keyboard:
-  ```text
-  CHIP-8 Keypad       QWERTY Keyboard
-  1  2  3  C          1  2  3  4
-  4  5  6  D          Q  W  E  R
-  7  8  9  E          A  S  D  F
-  A  0  B  F          Z  X  C  V
-  ```
-- Handle both `keydown` and `keyup` events cleanly (call `e.preventDefault()` only for mapped game keys when not focused on an input, and release all keys on `window.blur` so keys never get stuck).
-- **Interactive On-Screen Keypad:** Render a compact 4×4 hex keypad in the UI showing both the CHIP-8 hex label (`0`–`F`) and the mapped QWERTY key. Highlight keys live when pressed, and support pointer/touch (`pointerdown` / `pointerup` / `pointerleave`) so games are playable with mouse or touch.
-
-### E. Crisp Display & Retro UI (`index.html` / CSS)
-- Render the 64×32 buffer onto an HTML5 `<canvas>` with `image-rendering: pixelated;` and crisp integer scaling (e.g., `640×320` or responsive container maintaining `2:1` aspect ratio).
-- Add a **Color Palette** selector (e.g., *Classic CRT Green*, *Amber Terminal*, *Game Boy Olive*, *Monochrome White*).
-- Clean, modern dark-mode layout that keeps the canvas, controls, ROM loader, and keypad visible without clutter.
+### Multi-Touch Input Engine
+- Track active touches by `event.pointerId` (using a `Map<number, number>` mapping `pointerId -> chip8Key`) rather than a single global boolean.
+- This guarantees two fingers (or two players in 2P mode) can hold different buttons simultaneously without interfering with each other.
+- Release keys cleanly on `pointerup`, `pointercancel`, and `window.blur`.
 
 ---
 
-## 5. Verification & Testing Checklist
-Before considering the task complete, verify:
-1. [ ] `cd emulator && wasm-pack build --target web` compiles with zero errors or warnings.
-2. [ ] Serving the root folder (`npx serve .`) loads without console errors.
-3. [ ] `2-ibm-logo.ch8` renders the IBM logo cleanly on the canvas.
-4. [ ] Uploading a local `.ch8` file via the file picker **and** via drag-and-drop loads and runs immediately.
-5. [ ] Pressing Reset restarts an uploaded ROM without needing to re-upload it.
-6. [ ] Pressing Pause freezes both `tick()` and `tick_timers()` and silences audio.
-7. [ ] Audio beeps cleanly when `sound_timer > 0` and respects the Mute toggle.
-8. [ ] Both QWERTY keyboard and on-screen keypad buttons trigger `emu.set_key(key, true/false)` accurately.
+## 4. Feature B: Play Modes (Single Player, 2P Local, vs. AI)
+
+Add a **Mode Selector** (`Single Player` | `2P Local` | `vs. AI`) in the main UI.
+
+### 1. Single Player Mode
+- **Smart Control Layout:** Provide a toggle between:
+  - **Arcade Pad (Default on Mobile):** Maps the active game's keys to large Left/Right/Up/Down + Action buttons (e.g., Space Invaders: `◀ (4)`, `▶ (6)`, `FIRE (5)`; Tetris: `◀ (5)`, `▶ (6)`, `ROT (4)`, `DROP (7)`).
+  - **Full 4×4 Hex Keypad:** Always accessible via a quick toggle for unknown/uploaded ROMs.
+
+### 2. 2-Player Local Multiplayer (Same Screen)
+- Designed for 2-player games like **Pong** (`P1: 1/4`, `P2: C/D`).
+- **Desktop:** P1 uses `1` / `Q` (or `W` / `S` alias), P2 uses `↑` / `↓` (or `4` / `R`).
+- **Phone / Tablet (Tabletop Split-Screen):**
+  - Split the touch controls into two clearly color-coded zones: **P1 Zone** (bottom/left) and **P2 Zone** (top/right, with an optional "Flip P2 Controls 180°" toggle for face-to-face tabletop play).
+  - Large `UP` and `DOWN` paddles for each player with independent multi-touch tracking.
+
+### 3. Player vs. AI Mode (Computer Opponent)
+- Create a modular `ai-opponent.js` controller that runs once per 60 Hz frame when `mode === 'ai'`.
+- **Pong AI Implementation (Display-Buffer Vision):**
+  - Read the live 64×32 pixel buffer (`display` `Uint8Array`) directly—no ROM hacks required.
+  - **Find P2 Paddle:** Scan the right paddle column(s) (`x = 60..63`) to compute the vertical center `paddleY` of lit pixels.
+  - **Find Ball:** Scan the playfield (`x = 4..59`, `y = 1..31`) for the small ball pixel cluster to get `ballY` (and track velocity `ballVX` to know if the ball is moving toward P2).
+  - **Drive Keys:** Call `emu.set_key(0xC, true/false)` (P2 Up) and `emu.set_key(0xD, true/false)` (P2 Down) to move `paddleY` toward `ballY` with a deadzone of `±1` pixel so it doesn't jitter.
+- **AI Difficulty Selector (`Easy` | `Medium` | `Hard`):**
+  - `Easy`: Updates every 4 frames, `±4px` aim error, only reacts when ball crosses `x > 36`.
+  - `Medium`: Updates every 2 frames, `±2px` aim error, reacts when `x > 24`.
+  - `Hard`: Updates every frame, `±0.5px` aim error, tracks continuously.
+- Disable P2 manual touch buttons while AI is active and show an **"AI Active"** badge.
+
+---
+
+## 5. Feature C: Game Profiles & Live Score Tracker
+
+CHIP-8 ROMs do not share a universal score register. Implement a `game-profiles.js` registry that identifies the loaded ROM (by filename slug or simple hash) and defines:
+- `id`: Stable database key (e.g., `"space-invaders"`, `"pong"`, `"tetris"`, `"brix"`).
+- `name`: Display title.
+- `supportsMultiplayer`: `boolean`.
+- `controls`: Named button mappings for the Arcade Pad & 2P split view.
+- `scoreExtractor(emu, display, state)`: Function returning the current numeric score.
+
+### Rust Core Addition (for Score Inspection)
+Add read-only inspection helpers to `emulator/src/cpu.rs` and expose them in `emulator/src/lib.rs`:
+- `pub fn get_v(&self, index: usize) -> u8` (returns `0` if out of bounds).
+- `pub fn ram_ptr(&self) -> *const u8` and `pub fn ram_len(&self) -> usize`.
+
+### Score Extraction Strategy (Including Space Invaders)
+- **Space Invaders:** Many Space Invaders CHIP-8 ROMs do not render a live score HUD. Track score cleanly in `game-profiles.js` by combining:
+  - Detecting invader kills / wave clears (monitoring the invader sprite region in the display buffer or the ROM's remaining-invaders register/RAM byte) and awarding points per invader destroyed (e.g., `+10` pts per invader, `+100` wave bonus).
+  - Resetting the tracked score to `0` on ROM load, Reset, or game-over screen detection.
+- **Pong / Tetris / Brix / Other ROMs:** Read known score registers/BCD memory locations where available, or fall back to a clean **Survival / Session Score** tracker for unknown uploaded ROMs so every game has a working score HUD.
+- Display **SCORE** and **BEST** live in the top HUD bar at all times.
+
+---
+
+## 6. Feature D: Supabase High-Score Database
+
+Store and retrieve the highest score for each game in Supabase without adding a bundler.
+
+### 1. Supabase Table Schema & RLS (Run in Supabase SQL Editor)
+```sql
+create table if not exists public.high_scores (
+  id uuid default gen_random_uuid() primary key,
+  game_id text not null,
+  player_name text not null default 'Anonymous',
+  score integer not null check (score >= 0),
+  mode text not null default '1p',
+  created_at timestamptz default now()
+);
+
+create index if not exists idx_high_scores_game_score
+  on public.high_scores (game_id, score desc);
+
+alter table public.high_scores enable row level security;
+
+-- Allow anyone to read high scores
+create policy "Public read high scores"
+  on public.high_scores for select
+  using (true);
+
+-- Allow anyone to insert a new score
+create policy "Public insert high scores"
+  on public.high_scores for insert
+  with check (score >= 0 and char_length(player_name) <= 24);
+```
+
+### 2. Frontend Integration (`supabase-client.js`)
+- Use direct `fetch()` calls against the Supabase PostgREST endpoint (`${SUPABASE_URL}/rest/v1/high_scores`) with `apikey` and `Authorization: Bearer ${SUPABASE_ANON_KEY}` headers (zero external dependencies, works offline-gracefully).
+- Store `SUPABASE_URL` and `SUPABASE_ANON_KEY` in a dedicated `supabase-config.js` file (with clear placeholder instructions and a fallback to `localStorage` if keys are not yet configured so the app never breaks).
+- **Features:**
+  - On ROM load, fetch the top high score (and optional top-5 leaderboard) for `game_id` from Supabase and display it as **HIGH SCORE** in the HUD.
+  - Allow the user to set a **Player Name** (saved in `localStorage`).
+  - Provide a **"Save High Score"** button (and automatic prompt/submission when a new high score is achieved on game over or reset) that inserts into `high_scores` and refreshes the HUD.
+
+---
+
+## 7. Verification & Testing Checklist
+
+1. [ ] `cd emulator && wasm-pack build --target web` compiles cleanly with zero warnings/errors.
+2. [ ] Opening the app in Chrome DevTools mobile emulation (e.g., iPhone 14 / Pixel 7, both portrait & landscape) fits cleanly in the viewport with no horizontal overflow or accidental zoom on rapid taps.
+3. [ ] In **2P Local** mode, two simultaneous touch inputs (P1 + P2) work independently without cancelling each other.
+4. [ ] In **vs. AI** mode on Pong, the AI tracks the ball and moves the P2 paddle smoothly across `Easy`, `Medium`, and `Hard` difficulties.
+5. [ ] Playing **Space Invaders** displays a live updating **SCORE** in the HUD.
+6. [ ] Submitting a high score writes to Supabase `high_scores` (when configured) and falls back cleanly to `localStorage` if Supabase credentials are not set.
