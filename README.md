@@ -1,6 +1,6 @@
 <!-- PORTFOLIO:META:START
 {
-  "order": 98,
+  "order": 40,
   "title": "CHIP-8 WASM Arcade",
   "subtitle": "Rust Emulator & WebAssembly Arcade",
   "timeframe": "Dec 2026",
