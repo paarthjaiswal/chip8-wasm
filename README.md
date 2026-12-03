@@ -5,7 +5,7 @@
   "subtitle": "Rust Emulator & WebAssembly Arcade",
   "timeframe": "Dec 2026",
   "span": "1x1",
-  "previewType": "image",
+  "previewType": "iframe",
   "skills": [
     "Rust",
     "WebAssembly",
